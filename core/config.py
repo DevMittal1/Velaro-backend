@@ -15,7 +15,10 @@ class Config:
     QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY", "")
     QDRANT_COLLECTION = os.environ.get("QDRANT_COLLECTION", "knowledge_collection")
     PRODUCT_QDRANT_COLLECTION = os.environ.get("PRODUCT_QDRANT_COLLECTION", "products_hybrid")
-
+    OTEL_EXPORTER_OTLP_HEADERS = os.environ.get("OTEL_EXPORTER_OTLP_HEADERS", "")
+    OTEL_PROJECT_NAME = os.environ.get("OTEL_PROJECT_NAME", "velaro")
+    OTEL_SPACE_ID = os.environ.get("ARIZE_SPACE_ID", "")
+    OTEL_API_KEY = os.environ.get("ARIZE_API_KEY", "")
     # Rate Limiting Configuration
     RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "60"))  # number of requests allowed
     RATE_LIMIT_WINDOW = int(os.getenv("RATE_LIMIT_WINDOW", "60"))      # window size in seconds (e.g. 60s)

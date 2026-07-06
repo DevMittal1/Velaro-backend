@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.router import router as chat_router
 from core.logger import log
+import telemetry
 
 app = FastAPI(
     title="VelaroAI Backend",
@@ -37,4 +38,4 @@ async def root_endpoint():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8000)
