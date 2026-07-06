@@ -111,7 +111,7 @@ async def index_faq_endpoint(
     data: FAQIndexRequest,
     ingestion_service: IngestionService = Depends(get_ingestion_service)
 ):
-    success = ingestion_service.index_knowledge_base_qa(data.agent_id)
+    success = await ingestion_service.index_knowledge_base_qa(data.agent_id)
     if not success:
          raise HTTPException(status_code=400, detail="No QA pairs could be indexed for this agent.")
     return {"status": "ok", "document_id": data.agent_id}

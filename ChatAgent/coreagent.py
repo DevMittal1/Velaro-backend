@@ -234,31 +234,28 @@ class MultiTenantSalesAgent:
             goto=END,
         )
 
-    def _create_rag_agent(self):
-        rag_system_prompt = get_rag_agent_system_prompt()
-        rag_agent = create_react_agent(
-            model=LLM_UTILS.get_llm(), tools=[knowledge_retriever], prompt=rag_system_prompt
-        )
-        return rag_agent
+    async def rag_agent(self, state: MessagesState, config: RunnableConfig) -> Command[Literal["__end__"]]:
+        log.info("Invoking Agentic RAG agent...")
+        last_message = state["messages"][-1].content
+        agent_id = config.get("configurable", {}).get("agent_id")
 
-    def rag_agent(self, state: MessagesState) -> Command[Literal["__end__"]]:
-        log.info("Invoking RAG agent...")
-        rag_agent = self._create_rag_agent()
+        from ChatAgent.services.retrieval_graph import iterative_retrieval_graph
 
-        result = rag_agent.invoke(state)
-        try:
-            if hasattr(result, "content"):
-                content = result.content
-            elif isinstance(result, dict) and "content" in result:
-                content = result["content"]
-            elif isinstance(result, dict) and "messages" in result:
-                content = result["messages"][-1].content
-            else:
-                content = str(result)
-        except Exception as e:
-            log.error(f"Error extracting content from RAG agent result: {e}")
-            content = "Error: could not extract RAG response content."
+        retrieval_res = await iterative_retrieval_graph.ainvoke({
+            "original_query": last_message,
+            "rewritten_query": "",
+            "retrieved_documents": [],
+            "reranked_documents": [],
+            "relevant_documents": [],
+            "applied_filters": {"agent_id": agent_id} if agent_id else {},
+            "retrieval_history": [],
+            "iteration_count": 0,
+            "retrieval_score": 0.0,
+            "evidence_sufficient": False,
+            "final_answer": ""
+        })
 
+        content = retrieval_res.get("final_answer", "Insufficient evidence in policies.")
         log.info("RAG Agent invoked successfully.")
         return Command(
             update={"messages": [AIMessage(content=content)]},
@@ -357,9 +354,7 @@ class MultiTenantSalesAgent:
                 **(self.user_creds or {}),
             }
 
-            result = await asyncio.to_thread(
-                supervisor_app.invoke, {"messages": messages}, config=config
-            )
+            result = await supervisor_app.ainvoke({"messages": messages}, config=config)
 
             last_msg = (
                 result.get("messages", [])[-1] if result.get("messages") else None

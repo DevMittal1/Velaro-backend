@@ -14,6 +14,10 @@ from logger import log
 class QAPair(BaseModel):
     question: str = Field(description="A question derived from the input")
     answer: str = Field(description="Answer to the question")
+    department: Optional[str] = Field(None, description="Department this content belongs to (e.g. HR, Engineering, Sales, Support)")
+    country: Optional[str] = Field(None, description="Country this content applies to (e.g. India, USA, Global)")
+    year: Optional[int] = Field(None, description="Year this content is relevant to (e.g. 2025, 2026)")
+    document_type: Optional[str] = Field(None, description="Type of document (e.g. policy, FAQ, manual, instructions)")
 
 class QAList(BaseModel):
     qa_pairs: List[QAPair]
@@ -146,7 +150,7 @@ class IngestionService:
             log.error(f"[Qdrant] ❌ Failed to delete product {product_id}: {e}")
             return False
 
-    # ------------------- Knowledge Base QA Generation & Indexing -------------------
+    # ------------------- Knowledge Base QA Generation & Indexing (Batched & Metadata) -------------------
     def _get_knowledge_base_ids_by_agent(self, agent_id: str) -> List[Any]:
         agent = self.agent_col.find_one({"_id": ObjectId(agent_id)}, {"knowledge_base_id": 1})
         if not agent or "knowledge_base_id" not in agent:
@@ -164,59 +168,99 @@ class IngestionService:
                 chunks.append(content[i : i + chunk_size])
         return chunks
 
-    def _get_QA_pairs_llm(self, content_chunks: List[str]) -> Optional[QAList]:
+    async def _get_QA_pairs_llm_batched(self, content_chunks: List[str]) -> List[QAList]:
         if not content_chunks:
-            return None
-
-        system_prompt = SystemMessage(
-            content="You are an AI assistant that creates FAQs. Given the document, generate question-answer pairs."
-        )
-        user_prompt = HumanMessage(
-            content=f"Extract Question Answer Pair from the given doc, {content_chunks}"
-        )
-
-        structured_model = LLM_UTILS.get_llm().with_structured_output(QAList)
-        return structured_model.invoke([system_prompt, user_prompt])
-
-    def _create_points(self, agent_id: str, qa_results: QAList) -> List[PointStruct]:
-        if not qa_results or not qa_results.qa_pairs:
             return []
 
+        system_prompt = SystemMessage(
+            content=(
+                "You are an AI assistant that creates FAQs. Given the document chunk, generate question-answer pairs.\n"
+                "Also extract appropriate metadata tags:\n"
+                "- department: relevant department (e.g. HR, Finance, Engineering, Sales)\n"
+                "- country: countries this content applies to (e.g. India, USA, Global)\n"
+                "- year: current year relevant to policy (e.g. 2025)\n"
+                "- document_type: document class (e.g. policy, manual, FAQ)"
+            )
+        )
+
+        prompts = [
+            [
+                system_prompt,
+                HumanMessage(content=f"Extract Question Answer Pairs and metadata from the given doc chunk: {chunk}")
+            ]
+            for chunk in content_chunks
+        ]
+
+        structured_model = LLM_UTILS.get_llm().with_structured_output(QAList)
+        try:
+            # Concurrently invoke the LLM for all chunks using LangChain abatch
+            results = await structured_model.abatch(prompts)
+            return results
+        except Exception as e:
+            log.error(f"Error during batched QA generation: {e}")
+            return []
+
+    async def _create_points_batched(self, agent_id: str, qa_lists: List[QAList]) -> List[PointStruct]:
+        all_qa_pairs: List[QAPair] = []
+        for qa_list in qa_lists:
+            if qa_list and qa_list.qa_pairs:
+                all_qa_pairs.extend(qa_list.qa_pairs)
+
+        if not all_qa_pairs:
+            return []
+
+        questions = [qa.question for qa in all_qa_pairs]
+        try:
+            # Batch generate dense vector embeddings concurrently
+            embeddings = await LLM_UTILS.get_embeddings().aembed_documents(questions)
+        except Exception as e:
+            log.error(f"Failed to generate batch embeddings: {e}")
+            raise
+
         points = []
-        for qa in qa_results.qa_pairs:
-            vector = LLM_UTILS.get_embeddings().embed_query(qa.question)
+        for qa, vector in zip(all_qa_pairs, embeddings):
             payload = {
                 "document_id": agent_id,
                 "question": qa.question,
                 "answer": qa.answer,
+                "department": qa.department,
+                "country": qa.country,
+                "year": qa.year,
+                "document_type": qa.document_type,
             }
             points.append(PointStruct(id=str(uuid.uuid4()), vector=vector, payload=payload))
         return points
 
-    def index_knowledge_base_qa(self, agent_id: str) -> bool:
+    async def index_knowledge_base_qa(self, agent_id: str) -> bool:
         try:
-            log.info(f"Starting QA indexing for agent_id={agent_id}")
+            log.info(f"Starting batched QA indexing for agent_id={agent_id}")
             knowledge_base_ids = self._get_knowledge_base_ids_by_agent(agent_id)
             if not knowledge_base_ids:
                 log.info(f"No knowledge_base_ids for agent_id={agent_id}, skipping indexing")
                 return False
 
             content_chunks = self._get_document_content_chunks(knowledge_base_ids)
-            qa_results = self._get_QA_pairs_llm(content_chunks)
+            qa_results = await self._get_QA_pairs_llm_batched(content_chunks)
             if not qa_results:
                 log.info(f"No QA generated for agent_id={agent_id}")
                 return False
 
-            points = self._create_points(agent_id, qa_results)
+            points = await self._create_points_batched(agent_id, qa_results)
             if not points:
                 log.info(f"No points created for agent_id={agent_id}")
                 return False
 
-            LLM_UTILS.get_qdrant().upsert(
-                collection_name=Config.QDRANT_COLLECTION,
-                points=points,
-            )
-            log.info(f"Successfully indexed {len(points)} QA pairs for agent_id={agent_id}")
+            # Upsert into Qdrant in batches of 100 points
+            qdrant_client = LLM_UTILS.get_qdrant()
+            batch_size = 100
+            for i in range(0, len(points), batch_size):
+                batch = points[i : i + batch_size]
+                qdrant_client.upsert(
+                    collection_name=Config.QDRANT_COLLECTION,
+                    points=batch,
+                )
+
+            log.info(f"Successfully indexed {len(points)} QA pairs for agent_id={agent_id} in batches.")
             return True
         except Exception as e:
             log.error(f"Error indexing QA doc for agent_id={agent_id}: {e}", exc_info=True)

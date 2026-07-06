@@ -36,3 +36,29 @@ class RAGArgs(BaseModel):
     query: str = Field(
         ..., description="Natural language query to search the RAG Document"
     )
+
+class RetrievalState(TypedDict):
+    original_query: str
+    rewritten_query: str
+    retrieved_documents: List[Dict[str, Any]]
+    reranked_documents: List[Dict[str, Any]]
+    relevant_documents: List[Dict[str, Any]]
+    applied_filters: Dict[str, Any]
+    retrieval_history: List[Dict[str, Any]]
+    iteration_count: int
+    retrieval_score: float
+    evidence_sufficient: bool
+    final_answer: str
+
+class ChunkRelevance(BaseModel):
+    chunk_id: str = Field(description="The unique Qdrant ID of the evaluated chunk")
+    relevance_score: float = Field(description="Relevance score from 0.0 to 1.0")
+
+class RerankResult(BaseModel):
+    scores: List[ChunkRelevance]
+
+class EvaluationResult(BaseModel):
+    status: Literal["good", "rewrite", "filter", "expand", "fail"]
+    reason: str
+    confidence: float
+
