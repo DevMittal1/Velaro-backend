@@ -1,0 +1,12 @@
+fastapi
+pydantic
+pymongo
+qdrant-client
+ShopifyAPI
+langchain
+langchain-core
+langchain-google-genai
+langgraph
+requests
+python-dotenv
+rank-bm25

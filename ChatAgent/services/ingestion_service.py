@@ -1,0 +1,223 @@
+import uuid
+from typing import List, Dict, Tuple, Any, Optional
+from bson import ObjectId
+from qdrant_client.http.models import PointStruct
+from rank_bm25 import BM25Okapi
+from langchain_core.messages import HumanMessage, SystemMessage
+from pydantic import BaseModel, Field
+
+from repositories import repo
+from llm_utils import LLM_UTILS
+from config import Config
+from logger import log
+
+class QAPair(BaseModel):
+    question: str = Field(description="A question derived from the input")
+    answer: str = Field(description="Answer to the question")
+
+class QAList(BaseModel):
+    qa_pairs: List[QAPair]
+
+class IngestionService:
+    def __init__(self):
+        self.document_col = repo.collection("documents")
+        self.agent_col = repo.collection("storeagents")
+        self.products_col = repo.collection("shopifyproducts")
+
+    # ------------------- Agent Registration -------------------
+    def create_agent(
+        self,
+        name: str,
+        store_id: str,
+        chat_prompt: Optional[str] = None,
+        knowledge_base_id: Optional[List[str]] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        try:
+            agent_doc = {
+                "name": name,
+                "store_id": ObjectId(store_id),
+                "chat_prompt": chat_prompt or "",
+                "knowledge_base_id": [ObjectId(kb_id) for kb_id in knowledge_base_id] if knowledge_base_id else [],
+                "metadata": metadata or {},
+            }
+            res = self.agent_col.insert_one(agent_doc)
+            log.info(f"Agent created successfully: {res.inserted_id}")
+            return str(res.inserted_id)
+        except Exception as e:
+            log.error(f"Failed to create agent: {e}")
+            raise RuntimeError(f"Failed to create agent: {e}")
+
+    # ------------------- Store Product Indexing -------------------
+    def _build_bm25(self, products: List[Dict]) -> BM25Okapi:
+        corpus = [
+            (p.get("title", "") + " " + " ".join(p.get("tags", []))) for p in products
+        ]
+        tokenized = [c.lower().split() for c in corpus]
+        return BM25Okapi(tokenized)
+
+    def _encode_product(self, text: str, bm25: BM25Okapi) -> Tuple[List[float], Dict]:
+        dense_vector = LLM_UTILS.get_embeddings().embed_query(text)
+        scores = bm25.get_scores(text.lower().split())
+        indices = [i for i, v in enumerate(scores) if v > 0]
+        values = [scores[i] for i in indices]
+        return dense_vector, {"indices": indices, "values": values}
+
+    def index_store_products(self, store_id: str) -> int:
+        try:
+            products = repo.get_all_products(store_id)
+            if not products:
+                raise ValueError("No products found in MongoDB")
+
+            bm25 = self._build_bm25(products)
+            points: List[PointStruct] = []
+
+            for product in products:
+                text = product.get("title", "") + " " + " ".join(product.get("tags", []))
+                dense, sparse = self._encode_product(text, bm25)
+
+                points.append(
+                    PointStruct(
+                        id=int(product["product_id"]),
+                        vector={"dense": dense, "sparse": sparse},
+                        payload={
+                            "title": text,
+                            "store_id": product["store_id"],
+                            "product_idx": product["product_id"],
+                        },
+                    )
+                )
+
+            LLM_UTILS.get_qdrant().upsert(
+                collection_name=Config.PRODUCT_QDRANT_COLLECTION,
+                points=points,
+            )
+            return len(points)
+        except Exception as e:
+            log.error(f"Error indexing store products: {e}", exc_info=True)
+            raise RuntimeError(f"Error during store product indexing: {e}")
+
+    def add_single_product(self, product: Dict[str, Any], store_id: str) -> bool:
+        try:
+            product_id = str(product.get("product_id"))
+            title = product.get("title", "")
+            tags = product.get("tags", "")
+
+            if not product_id or not title:
+                raise ValueError("Missing product_id or title")
+
+            text = title + " " + " ".join(tags.split(",") if tags else [])
+            bm25 = self._build_bm25([{"title": title, "tags": tags.split(",") if tags else []}])
+            dense, sparse = self._encode_product(text, bm25)
+
+            point = PointStruct(
+                id=int(product_id),
+                vector={"dense": dense, "sparse": sparse},
+                payload={
+                    "title": text,
+                    "store_id": store_id,
+                    "product_idx": product_id,
+                },
+            )
+
+            LLM_UTILS.get_qdrant().upsert(
+                collection_name=Config.PRODUCT_QDRANT_COLLECTION,
+                points=[point],
+            )
+            log.info(f"[Qdrant] ✅ Added product {product_id} ({title}) to index.")
+            return True
+        except Exception as e:
+            log.error(f"[Qdrant] ❌ Failed to add product {product.get('product_id')}: {e}")
+            return False
+
+    def delete_single_product(self, product_id: int, store_id: str) -> bool:
+        try:
+            LLM_UTILS.get_qdrant().delete(
+                collection_name=Config.PRODUCT_QDRANT_COLLECTION,
+                points_selector={
+                    "filter": {
+                        "must": [{"key": "product_idx", "match": {"value": str(product_id)}}]
+                    }
+                },
+            )
+            log.info(f"[Qdrant] 🗑️ Deleted product {product_id} from store {store_id}.")
+            return True
+        except Exception as e:
+            log.error(f"[Qdrant] ❌ Failed to delete product {product_id}: {e}")
+            return False
+
+    # ------------------- Knowledge Base QA Generation & Indexing -------------------
+    def _get_knowledge_base_ids_by_agent(self, agent_id: str) -> List[Any]:
+        agent = self.agent_col.find_one({"_id": ObjectId(agent_id)}, {"knowledge_base_id": 1})
+        if not agent or "knowledge_base_id" not in agent:
+            return []
+        return [ObjectId(kb_id) for kb_id in agent["knowledge_base_id"]]
+
+    def _get_document_content_chunks(self, knowledge_base_ids: List[str], chunk_size: int = 8000) -> List[str]:
+        cursor = self.document_col.find(
+            {"knowledge_base_id": {"$in": knowledge_base_ids}}, {"content": 1, "_id": 0}
+        )
+        chunks = []
+        for doc in cursor:
+            content = doc.get("content", "")
+            for i in range(0, len(content), chunk_size):
+                chunks.append(content[i : i + chunk_size])
+        return chunks
+
+    def _get_QA_pairs_llm(self, content_chunks: List[str]) -> Optional[QAList]:
+        if not content_chunks:
+            return None
+
+        system_prompt = SystemMessage(
+            content="You are an AI assistant that creates FAQs. Given the document, generate question-answer pairs."
+        )
+        user_prompt = HumanMessage(
+            content=f"Extract Question Answer Pair from the given doc, {content_chunks}"
+        )
+
+        structured_model = LLM_UTILS.get_llm().with_structured_output(QAList)
+        return structured_model.invoke([system_prompt, user_prompt])
+
+    def _create_points(self, agent_id: str, qa_results: QAList) -> List[PointStruct]:
+        if not qa_results or not qa_results.qa_pairs:
+            return []
+
+        points = []
+        for qa in qa_results.qa_pairs:
+            vector = LLM_UTILS.get_embeddings().embed_query(qa.question)
+            payload = {
+                "document_id": agent_id,
+                "question": qa.question,
+                "answer": qa.answer,
+            }
+            points.append(PointStruct(id=str(uuid.uuid4()), vector=vector, payload=payload))
+        return points
+
+    def index_knowledge_base_qa(self, agent_id: str) -> bool:
+        try:
+            log.info(f"Starting QA indexing for agent_id={agent_id}")
+            knowledge_base_ids = self._get_knowledge_base_ids_by_agent(agent_id)
+            if not knowledge_base_ids:
+                log.info(f"No knowledge_base_ids for agent_id={agent_id}, skipping indexing")
+                return False
+
+            content_chunks = self._get_document_content_chunks(knowledge_base_ids)
+            qa_results = self._get_QA_pairs_llm(content_chunks)
+            if not qa_results:
+                log.info(f"No QA generated for agent_id={agent_id}")
+                return False
+
+            points = self._create_points(agent_id, qa_results)
+            if not points:
+                log.info(f"No points created for agent_id={agent_id}")
+                return False
+
+            LLM_UTILS.get_qdrant().upsert(
+                collection_name=Config.QDRANT_COLLECTION,
+                points=points,
+            )
+            log.info(f"Successfully indexed {len(points)} QA pairs for agent_id={agent_id}")
+            return True
+        except Exception as e:
+            log.error(f"Error indexing QA doc for agent_id={agent_id}: {e}", exc_info=True)
+            return False
