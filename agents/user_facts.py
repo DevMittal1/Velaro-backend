@@ -3,9 +3,10 @@ from typing import List, Optional
 from bson import ObjectId
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
-from llm_utils import LLM_UTILS
-from repositories import repo
-from .chatutilities import get_chat_history
+
+from core.llm import LLM_UTILS
+from db import repo
+from agents.chat_utils import get_chat_history
 
 # ------------------- Mongo Collections -------------------
 user_facts_col = repo.collection("user_facts")

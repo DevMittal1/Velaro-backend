@@ -13,10 +13,10 @@ from qdrant_client.http.models import NamedVector, SearchRequest
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
-from config import Config
-from logger import log
-from llm_utils import LLM_UTILS
-from repositories import repo
+from core.config import Config
+from core.logger import log
+from core.llm import LLM_UTILS
+from db import repo
 
 workspace_keys_col = repo.collection("workspaceskeys")
 subscription_col = repo.collection("subscriptions")

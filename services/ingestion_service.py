@@ -6,10 +6,10 @@ from rank_bm25 import BM25Okapi
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 
-from repositories import repo
-from llm_utils import LLM_UTILS
-from config import Config
-from logger import log
+from db import repo
+from core.llm import LLM_UTILS
+from core.config import Config
+from core.logger import log
 
 class QAPair(BaseModel):
     question: str = Field(description="A question derived from the input")
@@ -193,7 +193,6 @@ class IngestionService:
 
         structured_model = LLM_UTILS.get_llm().with_structured_output(QAList)
         try:
-            # Concurrently invoke the LLM for all chunks using LangChain abatch
             results = await structured_model.abatch(prompts)
             return results
         except Exception as e:
@@ -211,7 +210,6 @@ class IngestionService:
 
         questions = [qa.question for qa in all_qa_pairs]
         try:
-            # Batch generate dense vector embeddings concurrently
             embeddings = await LLM_UTILS.get_embeddings().aembed_documents(questions)
         except Exception as e:
             log.error(f"Failed to generate batch embeddings: {e}")
@@ -250,7 +248,6 @@ class IngestionService:
                 log.info(f"No points created for agent_id={agent_id}")
                 return False
 
-            # Upsert into Qdrant in batches of 100 points
             qdrant_client = LLM_UTILS.get_qdrant()
             batch_size = 100
             for i in range(0, len(points), batch_size):

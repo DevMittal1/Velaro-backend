@@ -1,5 +1,5 @@
 import logging
-from config import Config
+from core.config import Config
 
 logging.basicConfig(
     level=getattr(logging, Config.LOG_LEVEL.upper(), logging.INFO),

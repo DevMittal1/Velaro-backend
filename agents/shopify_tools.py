@@ -3,7 +3,7 @@ import json
 from typing import Dict, Any, List, Optional
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
-from logger import log
+from core.logger import log
 
 def shopify_post(
     query: str,

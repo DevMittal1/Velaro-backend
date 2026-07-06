@@ -1,7 +1,7 @@
 import time
 from typing import Optional
-from logger import log
-from .coreagent import MultiTenantSalesAgent
+from core.logger import log
+from agents.sales_agent import MultiTenantSalesAgent
 
 _agent_cache: dict[str, tuple[MultiTenantSalesAgent, float]] = {}
 AGENT_TTL = 3600  # 1 hour

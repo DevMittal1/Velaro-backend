@@ -2,9 +2,9 @@ from fastapi import APIRouter, Request, Depends, HTTPException
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 
-from ChatAgent.chatschemas import AgentRequest
-from ChatAgent.services.chat_service import ChatService
-from ChatAgent.services.ingestion_service import IngestionService
+from schemas.chat import AgentRequest
+from services.chat_service import ChatService
+from services.ingestion_service import IngestionService
 
 router = APIRouter(prefix="/v1", tags=["Chat"])
 

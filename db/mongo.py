@@ -2,7 +2,7 @@ from __future__ import annotations
 from typing import Dict, Any, Optional
 from pymongo import MongoClient
 from bson import ObjectId
-from logger import log
+from core.logger import log
 
 class MongoRepository:
     def __init__(self, uri: str, db_name: str) -> None:

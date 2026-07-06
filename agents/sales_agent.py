@@ -10,21 +10,21 @@ from langgraph.graph import StateGraph, END, START, MessagesState
 from langgraph.types import Command
 from langgraph.prebuilt import ToolNode, create_react_agent
 
-from llm_utils import LLM_UTILS
-from logger import log
-from .chatschemas import (
+from core.llm import LLM_UTILS
+from core.logger import log
+from schemas.chat import (
     RetrievalArgs,
     AgentProductResponse,
     AgentRequest,
     QueryArgs,
 )
-from .shopify_tools import (
+from agents.shopify_tools import (
     get_variants,
     get_orders_by_email,
     get_order_details_by_id,
     get_active_coupons,
 )
-from .chatutilities import (
+from agents.chat_utils import (
     _retrieval,
     _query_products,
     get_chat_history,
@@ -34,14 +34,14 @@ from .chatutilities import (
     get_customer_id_by_email,
     knowledge_retriever,
 )
-from .prompts import (
+from agents.prompts import (
     get_router_system_prompt,
     get_tool_model_system_prompt,
     get_supervisor_prompt,
     _get_create_order_agent_prompt,
     get_rag_agent_system_prompt,
 )
-from .user_facts_analyzer import get_saved_facts
+from agents.user_facts import get_saved_facts
 
 # -------------------
 # Tools Setup
@@ -239,7 +239,7 @@ class MultiTenantSalesAgent:
         last_message = state["messages"][-1].content
         agent_id = config.get("configurable", {}).get("agent_id")
 
-        from ChatAgent.services.retrieval_graph import iterative_retrieval_graph
+        from services.retrieval_graph import iterative_retrieval_graph
 
         retrieval_res = await iterative_retrieval_graph.ainvoke({
             "original_query": last_message,

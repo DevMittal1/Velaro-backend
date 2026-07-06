@@ -1,8 +1,8 @@
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 from qdrant_client import QdrantClient
-from config import Config
-from llmschemas import ShopifySupervisorRouter
-from ChatAgent.chatschemas import AgentProductResponse
+from core.config import Config
+from schemas.supervisor import ShopifySupervisorRouter
+from schemas.chat import AgentProductResponse
 
 class LLM_UTILS:
     _embeddings = None
@@ -31,18 +31,23 @@ class LLM_UTILS:
         if cls._llm is None:
             cls._llm = ChatGoogleGenerativeAI(
                 model=Config.LLM_MODEL,
-                api_key=Config.GEMINI_API_KEY,
+                google_api_key=Config.GEMINI_API_KEY,
+                temperature=0.0,
             )
         return cls._llm
 
     @classmethod
     def get_sales_llm_router(cls):
         if cls._sales_llm_router is None:
-            cls._sales_llm_router = cls.get_llm().with_structured_output(AgentProductResponse)
+            cls._sales_llm_router = cls.get_llm().with_structured_output(
+                AgentProductResponse
+            )
         return cls._sales_llm_router
 
     @classmethod
     def get_shopify_supervisor_router(cls):
         if cls._shopify_supervisor_router is None:
-            cls._shopify_supervisor_router = cls.get_llm().with_structured_output(ShopifySupervisorRouter)
+            cls._shopify_supervisor_router = cls.get_llm().with_structured_output(
+                ShopifySupervisorRouter
+            )
         return cls._shopify_supervisor_router

@@ -2,8 +2,8 @@ from typing import Dict, Any, List, Optional
 from bson import ObjectId
 import time
 
-from repositories import repo
-from ChatAgent.chatutilities import normalize_ai_content
+from db import repo
+from agents.chat_utils import normalize_ai_content
 
 class SessionManager:
     def __init__(self):

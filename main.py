@@ -1,8 +1,8 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from ChatAgent.router import router as chat_router
-from logger import log
+from api.router import router as chat_router
+from core.logger import log
 
 app = FastAPI(
     title="VelaroAI Backend",

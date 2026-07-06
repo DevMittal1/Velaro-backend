@@ -1,8 +1,8 @@
-# Compatibility wrapper routing to ChatAgent service classes
-from ChatAgent.chatschemas import AgentRequest, ShopifyCreds
-from ChatAgent.services.chat_service import ChatService
-from ChatAgent.coreagent import MultiTenantSalesAgent
-from ChatAgent.agent_cache import get_sales_agent
+# Compatibility wrapper routing to newly structured backend packages
+from schemas.chat import AgentRequest, ShopifyCreds
+from services.chat_service import ChatService
+from agents.sales_agent import MultiTenantSalesAgent
+from agents.cache import get_sales_agent
 
 _chat_service = ChatService()
 

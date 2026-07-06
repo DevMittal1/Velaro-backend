@@ -21,6 +21,7 @@ def get_tool_model_system_prompt(product_samples, product_titles):
             "- Use **retrieve_products** for specific items or contextual recs (e.g., find me running shoes under 100, suggest a laptop for programming)"
             "- Use **find_products** for filters, sorts, or lookups (e.g., 'products under 2000', 'top 10 cheapest').\n"
             "- Never invent products, fields, or filters.\n"
+            "- Use **department** filter for department-specific searches.\n"
             "</rules>\n\n"
             f"<product_samples>\n{product_samples}\n</product_samples>"
             f"<product_samples>\nYour store have these types of product available: {product_titles}\n</product_samples>"

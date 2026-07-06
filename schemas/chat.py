@@ -61,4 +61,3 @@ class EvaluationResult(BaseModel):
     status: Literal["good", "rewrite", "filter", "expand", "fail"]
     reason: str
     confidence: float
-

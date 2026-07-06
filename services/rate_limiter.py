@@ -2,9 +2,9 @@ from typing import Optional
 from bson import ObjectId
 import time
 
-from repositories import repo
-from logger import log
-from config import Config
+from db import repo
+from core.logger import log
+from core.config import Config
 
 class RateLimiter:
     def __init__(self):

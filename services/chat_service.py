@@ -2,12 +2,12 @@ from typing import Dict, Any
 import asyncio
 from fastapi import HTTPException
 
-from ChatAgent.chatschemas import AgentRequest
-from ChatAgent.agent_cache import get_sales_agent
-from ChatAgent.chatutilities import get_store_id_from_agent, get_store_credentials
-from ChatAgent.user_facts_analyzer import process_chat_every_interval
-from .session_manager import SessionManager
-from .rate_limiter import RateLimiter
+from schemas.chat import AgentRequest
+from agents.cache import get_sales_agent
+from agents.chat_utils import get_store_id_from_agent, get_store_credentials
+from agents.user_facts import process_chat_every_interval
+from services.session_manager import SessionManager
+from services.rate_limiter import RateLimiter
 
 class ChatService:
     def __init__(self):
@@ -71,5 +71,5 @@ class ChatService:
             self.session_manager.save_message("ai", ai_response, chat_id)
             process_chat_every_interval(chat_id)
         except Exception as e:
-            from logger import log
+            from core.logger import log
             log.error(f"Error persisting transcript response: {e}")
