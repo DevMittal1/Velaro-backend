@@ -11,6 +11,7 @@ from db import repo
 from schemas.chat import AgentRequest
 from services.chat_service import ChatService
 from services.ingestion_service import IngestionService
+from services.eval_service import EvaluationPipeline
 
 router = APIRouter(prefix="/v1", tags=["Chat"])
 
@@ -368,3 +369,21 @@ async def create_product_endpoint(
         return {"status": "ok", "product_id": product_id}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@router.post("/eval/run")
+async def run_evaluation_endpoint(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    try:
+        secret_key = credentials.credentials
+        keys_col = repo.collection("workspaceskeys")
+        workspace = keys_col.find_one({"key": secret_key.lower(), "is_delete": False})
+        if not workspace:
+            raise HTTPException(status_code=401, detail="Invalid secret key")
+            
+        workspace_id = str(workspace["workspace_id"])
+        pipeline = EvaluationPipeline()
+        result = await pipeline.run_suite(workspace_id, secret_key)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
