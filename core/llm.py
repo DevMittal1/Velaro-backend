@@ -16,14 +16,17 @@ class LLM_UTILS:
         if cls._embeddings is None:
             cls._embeddings = GoogleGenerativeAIEmbeddings(
                 model=Config.EMBED_MODEL,
-                google_api_key=Config.GEMINI_API_KEY,
+                google_api_key=Config.GOOGLE_API_KEY,
             )
         return cls._embeddings
 
     @classmethod
     def get_qdrant(cls):
         if cls._qdrant is None:
-            cls._qdrant = QdrantClient(url=Config.QDRANT_URI)
+            cls._qdrant = QdrantClient(
+                url=Config.QDRANT_URI,
+                api_key=Config.QDRANT_API_KEY or None
+            )
         return cls._qdrant
 
     @classmethod
@@ -31,7 +34,7 @@ class LLM_UTILS:
         if cls._llm is None:
             cls._llm = ChatGoogleGenerativeAI(
                 model=Config.LLM_MODEL,
-                google_api_key=Config.GEMINI_API_KEY,
+                google_api_key=Config.GOOGLE_API_KEY,
                 temperature=0.0,
             )
         return cls._llm

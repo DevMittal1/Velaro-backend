@@ -9,7 +9,7 @@ class ShopifyCreds(TypedDict):
 class AgentRequest(BaseModel):
     text: str = Field(..., description="User query text")
     agent_id: str = Field(..., description="Tenant ID for the agent")
-    chat_id: str = Field(..., description="Unique chat session ID")
+    chat_id: Optional[str] = Field(None, description="Unique chat session ID")
     secret_key: str = Field(..., description="Secret key for authentication")
     user_name: Optional[str] = Field(None, description="User's name")
     user_email: Optional[str] = Field(None, description="User's email")

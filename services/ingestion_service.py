@@ -5,6 +5,7 @@ from qdrant_client.http.models import PointStruct
 from rank_bm25 import BM25Okapi
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
+from datetime import datetime, timezone
 
 from db import repo
 from core.llm import LLM_UTILS
@@ -27,6 +28,51 @@ class IngestionService:
         self.document_col = repo.collection("documents")
         self.agent_col = repo.collection("storeagents")
         self.products_col = repo.collection("shopifyproducts")
+
+    def create_knowledge_base(self, name: str, workspace_id: str) -> str:
+        try:
+            kb_col = repo.collection("knowledgebases")
+            res = kb_col.insert_one({
+                "name": name,
+                "workspace_id": ObjectId(workspace_id),
+                "created_at": datetime.now(timezone.utc)
+            })
+            log.info(f"Knowledge base created: {res.inserted_id}")
+            return str(res.inserted_id)
+        except Exception as e:
+            log.error(f"Failed to create knowledge base: {e}")
+            raise RuntimeError(f"Failed to create knowledge base: {e}")
+
+    def create_document(self, knowledge_base_id: str, name: str, doc_type: str, content: str) -> str:
+        try:
+            res = self.document_col.insert_one({
+                "knowledge_base_id": ObjectId(knowledge_base_id),
+                "name": name,
+                "type": doc_type,
+                "content": content
+            })
+            log.info(f"Document created: {res.inserted_id}")
+            return str(res.inserted_id)
+        except Exception as e:
+            log.error(f"Failed to create document: {e}")
+            raise RuntimeError(f"Failed to create document: {e}")
+
+    def create_product(self, store_id: str, product_id: int, title: str, tags: List[str], price: float, options: Optional[str] = None) -> str:
+        try:
+            res = self.products_col.insert_one({
+                "store_id": ObjectId(store_id),
+                "product_id": product_id,
+                "title": title,
+                "tags": tags,
+                "price": price,
+                "options": options or ""
+            })
+            log.info(f"Product created in MongoDB: {res.inserted_id}")
+            return str(res.inserted_id)
+        except Exception as e:
+            log.error(f"Failed to create product in DB: {e}")
+            raise RuntimeError(f"Failed to create product in DB: {e}")
+
 
     # ------------------- Agent Registration -------------------
     def create_agent(

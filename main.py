@@ -1,5 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 
 from api.router import router as chat_router
 from core.logger import log
@@ -8,6 +9,15 @@ app = FastAPI(
     title="VelaroAI Backend",
     description="Production-grade, modular sales agent APIs.",
     version="1.0.0",
+)
+
+# CORS configurations
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # For local development ease
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # Register endpoints
@@ -24,3 +34,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 @app.get("/")
 async def root_endpoint():
     return {"message": "VelaroAI Backend is running successfully."}
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
