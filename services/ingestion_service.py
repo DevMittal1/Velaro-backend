@@ -196,6 +196,41 @@ class IngestionService:
             log.error(f"[Qdrant] ❌ Failed to delete product {product_id}: {e}")
             return False
 
+    def delete_agent(self, agent_id: str) -> bool:
+        try:
+            res = self.agent_col.delete_one({"_id": ObjectId(agent_id)})
+            return res.deleted_count > 0
+        except Exception as e:
+            log.error(f"Failed to delete agent: {e}")
+            return False
+
+    def delete_knowledge_base(self, kb_id: str) -> bool:
+        try:
+            kb_col = repo.collection("knowledgebases")
+            kb_col.delete_one({"_id": ObjectId(kb_id)})
+            self.document_col.delete_many({"knowledge_base_id": ObjectId(kb_id)})
+            return True
+        except Exception as e:
+            log.error(f"Failed to delete KB: {e}")
+            return False
+
+    def delete_document(self, doc_id: str) -> bool:
+        try:
+            res = self.document_col.delete_one({"_id": ObjectId(doc_id)})
+            return res.deleted_count > 0
+        except Exception as e:
+            log.error(f"Failed to delete document: {e}")
+            return False
+
+    def delete_product_db(self, product_id: int, store_id: str) -> bool:
+        try:
+            res = self.products_col.delete_one({"product_id": product_id, "store_id": ObjectId(store_id)})
+            self.delete_single_product(product_id, store_id)
+            return res.deleted_count > 0
+        except Exception as e:
+            log.error(f"Failed to delete product from database: {e}")
+            return False
+
     # ------------------- Knowledge Base QA Generation & Indexing (Batched & Metadata) -------------------
     def _get_knowledge_base_ids_by_agent(self, agent_id: str) -> List[Any]:
         agent = self.agent_col.find_one({"_id": ObjectId(agent_id)}, {"knowledge_base_id": 1})

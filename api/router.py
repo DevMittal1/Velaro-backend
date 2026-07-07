@@ -220,6 +220,9 @@ class DeleteProductRequest(BaseModel):
     store_id: str
     product_id: int
 
+class DeleteItemRequest(BaseModel):
+    id: str
+
 class FAQIndexRequest(BaseModel):
     agent_id: str
 
@@ -370,6 +373,48 @@ async def create_product_endpoint(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+@router.get("/documents")
+async def list_documents(knowledge_base_id: str, workspace_id: str = Depends(get_current_workspace_id)):
+    try:
+        col = repo.collection("documents")
+        docs = list(col.find({"knowledge_base_id": ObjectId(knowledge_base_id)}))
+        result = []
+        for doc in docs:
+            result.append({
+                "id": str(doc["_id"]),
+                "knowledge_base_id": str(doc["knowledge_base_id"]),
+                "name": doc.get("name"),
+                "type": doc.get("type"),
+                "content": doc.get("content", "")
+            })
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/products")
+async def list_products(workspace_id: str = Depends(get_current_workspace_id)):
+    try:
+        col = repo.collection("shopifyproducts")
+        # Try both ObjectId and string representation to ensure matches
+        products = list(col.find({
+            "$or": [
+                {"store_id": ObjectId(workspace_id)},
+                {"store_id": workspace_id}
+            ]
+        }))
+        result = []
+        for p in products:
+            result.append({
+                "product_id": p.get("product_id"),
+                "title": p.get("title"),
+                "price": p.get("price"),
+                "tags": p.get("tags", []),
+                "options": p.get("options", "")
+            })
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.post("/eval/run")
 async def run_evaluation_endpoint(
     credentials: HTTPAuthorizationCredentials = Depends(security)
@@ -387,3 +432,43 @@ async def run_evaluation_endpoint(
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/agent/delete")
+async def delete_agent_route(
+    data: DeleteItemRequest,
+    ingestion_service: IngestionService = Depends(get_ingestion_service)
+):
+    success = ingestion_service.delete_agent(data.id)
+    if not success:
+        raise HTTPException(status_code=400, detail="Failed to delete agent")
+    return {"status": "ok", "message": "Agent deleted successfully"}
+
+@router.post("/kb/delete")
+async def delete_kb_route(
+    data: DeleteItemRequest,
+    ingestion_service: IngestionService = Depends(get_ingestion_service)
+):
+    success = ingestion_service.delete_knowledge_base(data.id)
+    if not success:
+        raise HTTPException(status_code=400, detail="Failed to delete knowledge base")
+    return {"status": "ok", "message": "Knowledge base deleted successfully"}
+
+@router.post("/document/delete")
+async def delete_document_route(
+    data: DeleteItemRequest,
+    ingestion_service: IngestionService = Depends(get_ingestion_service)
+):
+    success = ingestion_service.delete_document(data.id)
+    if not success:
+        raise HTTPException(status_code=400, detail="Failed to delete document")
+    return {"status": "ok", "message": "Document deleted successfully"}
+
+@router.post("/product/delete")
+async def delete_product_db_route(
+    data: DeleteProductRequest,
+    ingestion_service: IngestionService = Depends(get_ingestion_service)
+):
+    success = ingestion_service.delete_product_db(data.product_id, data.store_id)
+    if not success:
+        raise HTTPException(status_code=400, detail="Failed to delete product from database")
+    return {"status": "ok", "message": "Product deleted successfully"}
