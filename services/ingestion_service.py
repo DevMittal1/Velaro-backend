@@ -111,6 +111,9 @@ class IngestionService:
         scores = bm25.get_scores(text.lower().split())
         indices = [i for i, v in enumerate(scores) if v > 0]
         values = [scores[i] for i in indices]
+        if not indices:
+            indices = [0]
+            values = [0.0]
         return dense_vector, {"indices": indices, "values": values}
 
     def index_store_products(self, store_id: str) -> int:
@@ -156,8 +159,13 @@ class IngestionService:
             if not product_id or not title:
                 raise ValueError("Missing product_id or title")
 
-            text = title + " " + " ".join(tags.split(",") if tags else [])
-            bm25 = self._build_bm25([{"title": title, "tags": tags.split(",") if tags else []}])
+            if isinstance(tags, list):
+                tags_list = tags
+            else:
+                tags_list = tags.split(",") if tags else []
+
+            text = title + " " + " ".join(tags_list)
+            bm25 = self._build_bm25([{"title": title, "tags": tags_list}])
             dense, sparse = self._encode_product(text, bm25)
 
             point = PointStruct(
@@ -229,6 +237,103 @@ class IngestionService:
             return res.deleted_count > 0
         except Exception as e:
             log.error(f"Failed to delete product from database: {e}")
+            return False
+
+    def update_agent(
+        self,
+        agent_id: str,
+        name: Optional[str] = None,
+        chat_prompt: Optional[str] = None,
+        knowledge_base_id: Optional[List[str]] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        try:
+            update_data = {}
+            if name is not None:
+                update_data["name"] = name
+            if chat_prompt is not None:
+                update_data["chat_prompt"] = chat_prompt
+            if knowledge_base_id is not None:
+                update_data["knowledge_base_id"] = [ObjectId(kb_id) for kb_id in knowledge_base_id]
+            if metadata is not None:
+                update_data["metadata"] = metadata
+
+            if not update_data:
+                return True
+
+            res = self.agent_col.update_one({"_id": ObjectId(agent_id)}, {"$set": update_data})
+            return res.modified_count > 0 or res.matched_count > 0
+        except Exception as e:
+            log.error(f"Failed to update agent: {e}")
+            return False
+
+    def update_knowledge_base(self, kb_id: str, name: str) -> bool:
+        try:
+            kb_col = repo.collection("knowledgebases")
+            res = kb_col.update_one({"_id": ObjectId(kb_id)}, {"$set": {"name": name}})
+            return res.modified_count > 0 or res.matched_count > 0
+        except Exception as e:
+            log.error(f"Failed to update knowledge base: {e}")
+            return False
+
+    def update_document(
+        self,
+        doc_id: str,
+        name: Optional[str] = None,
+        doc_type: Optional[str] = None,
+        content: Optional[str] = None,
+    ) -> bool:
+        try:
+            update_data = {}
+            if name is not None:
+                update_data["name"] = name
+            if doc_type is not None:
+                update_data["type"] = doc_type
+            if content is not None:
+                update_data["content"] = content
+
+            if not update_data:
+                return True
+
+            res = self.document_col.update_one({"_id": ObjectId(doc_id)}, {"$set": update_data})
+            return res.modified_count > 0 or res.matched_count > 0
+        except Exception as e:
+            log.error(f"Failed to update document: {e}")
+            return False
+
+    def update_product_db(
+        self,
+        product_id: int,
+        store_id: str,
+        title: Optional[str] = None,
+        tags: Optional[List[str]] = None,
+        price: Optional[float] = None,
+        options: Optional[str] = None,
+    ) -> bool:
+        try:
+            update_data = {}
+            if title is not None:
+                update_data["title"] = title
+            if tags is not None:
+                update_data["tags"] = tags
+            if price is not None:
+                update_data["price"] = price
+            if options is not None:
+                update_data["options"] = options
+
+            if not update_data:
+                return True
+
+            res = self.products_col.update_one(
+                {"product_id": product_id, "store_id": ObjectId(store_id)},
+                {"$set": update_data}
+            )
+            updated_product = self.products_col.find_one({"product_id": product_id, "store_id": ObjectId(store_id)})
+            if updated_product:
+                self.add_single_product(updated_product, store_id)
+            return res.modified_count > 0 or res.matched_count > 0
+        except Exception as e:
+            log.error(f"Failed to update product in database: {e}")
             return False
 
     # ------------------- Knowledge Base QA Generation & Indexing (Batched & Metadata) -------------------
@@ -343,3 +448,61 @@ class IngestionService:
         except Exception as e:
             log.error(f"Error indexing QA doc for agent_id={agent_id}: {e}", exc_info=True)
             return False
+
+    async def index_single_document_qa(self, doc_id: str, agent_id: str) -> bool:
+        try:
+            log.info(f"Starting QA indexing for doc_id={doc_id} and agent_id={agent_id}")
+            doc = self.document_col.find_one({"_id": ObjectId(doc_id)})
+            if not doc or not doc.get("content"):
+                log.info(f"Document {doc_id} not found or content is empty")
+                return False
+                
+            content = doc.get("content", "")
+            chunk_size = 8000
+            content_chunks = [content[i : i + chunk_size] for i in range(0, len(content), chunk_size)]
+            
+            qa_results = await self._get_QA_pairs_llm_batched(content_chunks)
+            if not qa_results:
+                log.info(f"No QA generated for doc_id={doc_id}")
+                return False
+
+            points = await self._create_points_batched(agent_id, qa_results)
+            if not points:
+                log.info(f"No points created for doc_id={doc_id}")
+                return False
+
+            qdrant_client = LLM_UTILS.get_qdrant()
+            batch_size = 100
+            for i in range(0, len(points), batch_size):
+                batch = points[i : i + batch_size]
+                qdrant_client.upsert(
+                    collection_name=Config.QDRANT_COLLECTION,
+                    points=batch,
+                )
+
+            log.info(f"Successfully indexed {len(points)} QA pairs for doc_id={doc_id} / agent_id={agent_id}.")
+            return True
+        except Exception as e:
+            log.error(f"Error indexing single document qa: {e}", exc_info=True)
+            return False
+
+    def scrape_url_text(self, url: str) -> str:
+        try:
+            import urllib.request
+            req = urllib.request.Request(
+                url, 
+                headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'}
+            )
+            with urllib.request.urlopen(req, timeout=10) as response:
+                html = response.read().decode('utf-8', errors='ignore')
+            
+            import re
+            html = re.sub(r'<(script|style)\b[^>]*>([\s\S]*?)<\/\1>', '', html, flags=re.IGNORECASE)
+            html = re.sub(r'<!--[\s\S]*?-->', '', html)
+            text = re.sub(r'<[^>]+>', ' ', html)
+            text = re.sub(r'\s+', ' ', text).strip()
+            return text
+        except Exception as e:
+            log.error(f"Error scraping URL {url}: {e}")
+            raise ValueError(f"Failed to fetch content from URL: {e}")
+
